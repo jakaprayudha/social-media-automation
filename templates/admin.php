@@ -10,7 +10,7 @@ $title = $sections[$section]['label'];
     <meta charset="utf-8">
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="robots" content="noindex, nofollow">
-    <title><?= escape($title) ?> — Ruang Social</title>
+    <title><?= escape($title) ?> — <?= escape(BRAND_NAME) ?></title>
     <link rel="icon" href="<?= escape($assetBase) ?>/favicon.svg" type="image/svg+xml">
     <link rel="stylesheet" href="<?= escape($assetBase) ?>/admin.css?v=<?= filemtime(dirname(__DIR__) . '/public/assets/admin.css') ?>">
     <script src="<?= escape($assetBase) ?>/admin.js?v=<?= filemtime(dirname(__DIR__) . '/public/assets/admin.js') ?>" defer></script>
@@ -20,8 +20,8 @@ $title = $sections[$section]['label'];
 <div class="admin-shell">
     <aside class="sidebar" id="admin-sidebar" aria-label="Sidebar admin">
         <a class="brand" href="<?= escape($app->url('admin')) ?>">
-            <span class="brand-mark"><?= icon('layers') ?></span>
-            <span>ruang<span class="accent">social</span><small>MARKETING WORKSPACE</small></span>
+            <span class="brand-mark"><?= icon('logo') ?></span>
+            <span>post<span class="accent">ora</span><small><?= escape(BRAND_TAGLINE) ?></small></span>
         </a>
         <div class="workspace-label"><?= icon('building') ?><div><strong>Admin sistem</strong><span>Ruang kerja lintas perusahaan</span></div></div>
         <nav aria-label="Menu admin">

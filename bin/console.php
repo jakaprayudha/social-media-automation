@@ -42,11 +42,12 @@ try {
         exit;
     }
     if ($command === 'help') {
-        echo "Ruang Social\n\n"
+        echo BRAND_NAME . "\n\n"
             . "  key:generate   Generate a private application key\n"
             . "  init:development  Install local-only configuration and database (no default account)\n"
             . "  migrate        Apply SQLite migrations without dropping data\n"
             . "  admin:create   Create an administrator interactively\n"
+            . "  admin:password EMAIL   Set a new password without email (revokes sessions, clears lockouts)\n"
             . "  calendar:enable EMAIL   Enable observance ideas with this administrator as owner\n"
             . "  calendar:generate [YEAR]   Generate missing ideas (defaults to current year)\n"
             . "  mail:work      Process up to 10 reset emails (cron-safe)\n"
@@ -114,6 +115,24 @@ try {
                 $app->audit('admin.created', (int) $db->lastInsertId());
             });
             echo "Administrator created. No default credentials are installed.\n";
+            break;
+        case 'admin:password':
+            $email = emailAddress($argv[2] ?? prompt('Email'));
+            if ($email === null) {
+                throw new RuntimeException('Email tidak valid.');
+            }
+            $password = prompt('Kata sandi baru (minimal 4 karakter)', true);
+            $confirmation = prompt('Ulangi kata sandi baru', true);
+            if (($problem = passwordProblem($password)) !== null) {
+                throw new RuntimeException($problem);
+            }
+            if (!hash_equals($password, $confirmation)) {
+                throw new RuntimeException('Konfirmasi kata sandi tidak cocok.');
+            }
+            if (!(new Auth($app))->setPassword($email, $password)) {
+                throw new RuntimeException('Email tidak terdaftar.');
+            }
+            echo "Kata sandi diperbarui. Semua session lama dicabut dan batas percobaan login direset.\n";
             break;
         case 'mail:work':
             $ideas = (new ObservanceAutomation($app))->generate(ObservanceAutomation::currentYear());

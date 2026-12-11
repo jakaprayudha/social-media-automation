@@ -10,9 +10,10 @@ button { font: inherit; cursor: pointer; }
 .admin-shell { display: grid; grid-template-columns: 268px minmax(0, 1fr); min-height: 100svh; }
 .sidebar { background: #19192e; color: #bcb8cf; height: 100svh; overflow-y: auto; position: sticky; top: 0; scrollbar-width: thin; scrollbar-color: #49445f transparent; padding: 28px 17px 18px; }
 .brand { display: flex; align-items: center; gap: 10px; margin: 0 10px 28px; color: white; font-size: 24px; font-weight: 700; letter-spacing: -1px; line-height: 1.1; }
-.brand-mark { display: grid; place-items: center; height: 40px; width: 40px; border-radius: 12px; background: linear-gradient(135deg, #a18aff, #7057dc); }
+.brand-mark { display: grid; place-items: center; height: 40px; width: 40px; border-radius: 12px; background: linear-gradient(135deg, #8f73ff, #6d4dff 55%, #d0479a); box-shadow: 0 8px 22px #6d4dff40; }
+.brand-mark .icon { stroke-width: 2.4; }
 .brand-mark .icon { width: 25px; height: 25px; }
-.accent { color: #b49bff; }
+.accent { background: linear-gradient(90deg, #b9a6ff, #ff8fc0); -webkit-background-clip: text; background-clip: text; color: transparent; }
 .brand small { display: block; margin-top: 8px; font-size: 7px; letter-spacing: 2px; color: #aaa2c0; font-weight: 500; }
 .workspace-label { display: flex; gap: 10px; align-items: center; margin: 0 6px 25px; padding: 13px 10px; border: 1px solid #ffffff13; border-radius: 10px; background: #ffffff04; }
 .workspace-label > .icon { color: #b7a1f6; }
@@ -83,8 +84,8 @@ main { padding: 39px 36px; outline: none; }
 .company-card { border: 1px solid #eae5f0; border-radius: 10px; padding: 17px; min-width: 0; }
 .company-card-title { display: flex; gap: 10px; align-items: center; }
 .company-symbol { display: grid; place-items: center; flex-shrink: 0; width: 38px; height: 38px; border-radius: 11px; font-size: 10px; font-weight: 650; background: #ede6fc; color: #8e6bc3; }
-.company-netindo-persada-nusantara { background: #e7f2f7; color: #5c8da5; }
-.company-mega-data-link { background: #fbefdf; color: #b18b58; }
+.company-tone-2 { background: #e7f2f7; color: #5c8da5; }
+.company-tone-0 { background: #fbefdf; color: #b18b58; }
 .company-card-title h3 { font-size: 11px; line-height: 1.5; margin: 0; font-weight: 600; }
 .company-card-title div > span { display: block; margin-top: 2px; font-size: 8px; color: #a397ad; }
 .company-summary { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 5px; border-bottom: 1px solid #f0ebf5; padding: 20px 0 16px; }
@@ -247,4 +248,27 @@ main { padding: 39px 36px; outline: none; }
     .calendar-empty { margin-left: 20px; margin-right: 20px; }
     .content-form-grid { grid-template-columns: minmax(0, 1fr); }
     .content-form-grid input, .content-form-grid select, .content-form-grid textarea { font-size: 16px; }
+}
+
+/* Smooth navigation: sidebar stays put, only the page content transitions. */
+@view-transition { navigation: auto; }
+.sidebar { view-transition-name: sidebar; }
+.topbar { view-transition-name: topbar; }
+main { view-transition-name: page; }
+::view-transition-group(sidebar), ::view-transition-group(topbar) { animation: none; }
+::view-transition-old(sidebar), ::view-transition-new(sidebar),
+::view-transition-old(topbar), ::view-transition-new(topbar) { animation: none; mix-blend-mode: normal; }
+::view-transition-old(page) { animation: page-out .14s ease-in both; }
+::view-transition-new(page) { animation: page-in .26s cubic-bezier(.2, .8, .2, 1) both; }
+::view-transition-group(page) { animation-duration: .26s; }
+@keyframes page-out { to { opacity: 0; transform: translateY(-4px); } }
+@keyframes page-in { from { opacity: 0; transform: translateY(8px); } }
+main.page-enter { animation: page-in .26s cubic-bezier(.2, .8, .2, 1) both; }
+.nav-progress { position: fixed; z-index: 50; top: 0; left: 0; height: 3px; width: 100%; pointer-events: none; transform: scaleX(0); transform-origin: left; opacity: 0; background: linear-gradient(90deg, #6d4dff, #c04ccf, #ff8fc0); box-shadow: 0 0 10px #8a5cff80; }
+.nav-progress.active { opacity: 1; animation: nav-progress 2.4s cubic-bezier(.1, .7, .3, 1) forwards; }
+.nav-progress.done { transform: scaleX(1); animation: none; opacity: 0; transition: transform .2s ease-out, opacity .3s .15s; }
+@keyframes nav-progress { from { transform: scaleX(0); } to { transform: scaleX(.85); } }
+@media (prefers-reduced-motion: reduce) {
+    @view-transition { navigation: none; }
+    main.page-enter, .nav-progress.active { animation: none; }
 }

@@ -20,12 +20,14 @@ return [
     'mail' => [
         'transport' => 'smtp', // file is allowed only in development
         'from_address' => '',
-        'from_name' => 'Ruang Social',
+        'from_name' => 'Postora',
         'host' => '',
         'port' => 587,
         'encryption' => 'starttls', // starttls or tls; no plaintext SMTP
         'username' => '',
         'password' => '',
         'timeout_seconds' => 15,
+        // Development + file transport only: show the reset link on the forgot page instead of needing an inbox.
+        'dev_show_reset_link' => false,
     ],
 ];

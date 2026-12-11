@@ -361,8 +361,8 @@ try {
     check(request($adminUrl, $directory . '/guest-cookies.txt')['status'] === 303, 'Admin menu requires authenticated session');
     $response = request($loginUrl, $jar);
     check($response['status'] === 200 && str_contains($response['body'], 'Selamat datang kembali'), 'Render login page');
-    check(str_contains($response['body'], 'href="/assets/auth.css"')
-        && str_contains($response['body'], 'src="/assets/auth.js"')
+    check(str_contains($response['body'], 'href="/assets/auth.css?v=')
+        && str_contains($response['body'], 'src="/assets/auth.js?v=')
         && str_contains($response['body'], 'action="/index.php?page=login"')
         && !str_contains($response['body'], $baseUrl),
         'Render same-origin assets, navigation and form actions');
@@ -371,7 +371,7 @@ try {
     file_put_contents($configPath, '<?php return ' . var_export($alternateUrlConfig, true) . ';');
     $alternateResponse = request($loginUrl, $jar);
     check($alternateResponse['status'] === 200
-        && str_contains($alternateResponse['body'], 'href="/assets/auth.css"')
+        && str_contains($alternateResponse['body'], 'href="/assets/auth.css?v=')
         && !str_contains($alternateResponse['body'], 'sosmed-automation.test'),
         'Alternate development origin does not leak canonical host into page URLs');
     $alternateCsrf = csrfFrom(request($forgotUrl, $jar)['body']);

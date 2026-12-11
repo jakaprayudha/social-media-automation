@@ -1,0 +1,12 @@
+.git
+.gitignore
+.DS_Store
+.vscode
+.idea
+.claude
+var
+config/local.php
+tests
+Dockerfile
+.dockerignore
+railway.json

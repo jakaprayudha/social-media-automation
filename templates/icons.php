@@ -4,6 +4,7 @@ declare(strict_types=1);
 function icon(string $name, string $class = ''): string
 {
     $paths = [
+        'logo' => '<path d="M7 20V5h6.5a5 5 0 0 1 0 10H7"/><path d="M18.5 2.5v3M17 4h3"/>',
         'layers' => '<path d="m12 3 9 5-9 5-9-5 9-5Z"/><path d="m3 12 9 5 9-5M3 16l9 5 9-5"/>',
         'arrow' => '<path d="M5 12h14m-6-6 6 6-6 6"/>',
         'back' => '<path d="M19 12H5m6-6-6 6 6 6"/>',

@@ -5,6 +5,9 @@ final class Auth
 {
     private const DUMMY_HASH = '$2y$12$YqOhDREvPA5osHwPIlSXM.TVGFAwgU1wZptBks5KJSF.1mN9znG6q';
 
+    /** Reset link exposed on screen only for local development without a real mail server. */
+    private ?string $developmentResetUrl = null;
+
     public function __construct(private readonly App $app)
     {
     }
@@ -18,7 +21,7 @@ final class Auth
         ini_set('session.use_only_cookies', '1');
         ini_set('session.gc_maxlifetime', (string) $this->app->config['session_lifetime_seconds']);
         session_save_path($this->app->storage . '/sessions');
-        session_name('ruang_social_session');
+        session_name('postora_session');
         $path = $this->app->basePath();
         session_set_cookie_params([
             'lifetime' => 0,
@@ -150,19 +153,66 @@ final class Auth
                 ->execute([$user['id'], hash('sha256', $token), $expires, $now]);
             $resetId = (int) $db->lastInsertId();
             $url = $this->app->absoluteUrl('reset') . '&token=' . $token;
+            if ($this->showsDevelopmentResetLink()) {
+                $this->developmentResetUrl = $this->app->url('reset') . '&token=' . $token;
+            }
             $minutes = (int) ceil($this->app->config['reset_lifetime_seconds'] / 60);
-            $body = "Permintaan reset kata sandi Ruang Social\n\n"
+            $body = "Permintaan reset kata sandi " . BRAND_NAME . "\n\n"
                 . "Buka tautan berikut untuk membuat kata sandi baru:\n" . $url
                 . "\n\nTautan berlaku selama " . $minutes . " menit dan hanya dapat digunakan sekali."
                 . "\nJika Anda tidak meminta reset, abaikan email ini. Kata sandi Anda belum berubah.\n";
             $payload = $this->app->encrypt(json_encode([
-                'to' => $user['email'], 'subject' => 'Reset kata sandi Ruang Social', 'body' => $body,
+                'to' => $user['email'], 'subject' => 'Reset kata sandi ' . BRAND_NAME, 'body' => $body,
             ], JSON_THROW_ON_ERROR));
             $db->prepare('INSERT INTO mail_jobs (reset_id, encrypted_payload, available_at, expires_at, created_at)
                 VALUES (?, ?, ?, ?, ?)')->execute([$resetId, $payload, $now, $expires, $now]);
             $this->app->audit('reset.requested', (int) $user['id']);
         });
         return 'accepted';
+    }
+
+    /**
+     * Local development has no SMTP server, so the queued email never reaches an inbox.
+     * Opt in with mail.dev_show_reset_link = true to show the link directly on the forgot page.
+     */
+    public function showsDevelopmentResetLink(): bool
+    {
+        $mail = $this->app->config['mail'] ?? [];
+        return $this->app->environment === 'development'
+            && is_array($mail) && ($mail['transport'] ?? '') === 'file'
+            && ($mail['dev_show_reset_link'] ?? false) === true;
+    }
+
+    public function developmentResetUrl(): ?string
+    {
+        return $this->developmentResetUrl;
+    }
+
+    public function setPassword(string $email, string $password): bool
+    {
+        if (passwordProblem($password) !== null) {
+            throw new InvalidArgumentException('Password must be validated before saving.');
+        }
+        $hash = password_hash($password, PASSWORD_DEFAULT);
+        return $this->app->transaction(function (PDO $db) use ($email, $hash): bool {
+            $now = time();
+            $query = $db->prepare('SELECT id FROM users WHERE email = ?');
+            $query->execute([$email]);
+            $userId = $query->fetchColumn();
+            if ($userId === false) {
+                return false;
+            }
+            $db->prepare('UPDATE users SET password_hash = ?, auth_version = auth_version + 1, updated_at = ? WHERE id = ?')
+                ->execute([$hash, $now, $userId]);
+            $db->prepare('UPDATE password_resets SET consumed_at = ? WHERE user_id = ? AND consumed_at IS NULL')
+                ->execute([$now, $userId]);
+            $db->prepare("UPDATE mail_jobs SET status = 'cancelled', encrypted_payload = NULL, lease_token = NULL,
+                lock_until = NULL WHERE reset_id IN (SELECT id FROM password_resets WHERE user_id = ?)
+                AND status IN ('pending', 'processing')")->execute([$userId]);
+            $db->prepare('DELETE FROM rate_limits')->execute();
+            $this->app->audit('password.set_by_console', (int) $userId);
+            return true;
+        });
     }
 
     public function resetUsable(string $token): bool

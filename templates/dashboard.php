@@ -4,7 +4,7 @@ $selectedCompany = $dashboard['selected_company'];
 $scopeName = $selectedCompany === null ? 'Semua perusahaan' : $selectedCompany['name'];
 ?>
 <div class="dashboard-heading">
-    <div class="page-heading"><span>RINGKASAN OPERASIONAL</span><h1>Dashboard</h1><p>Satu pandangan untuk menjaga konten dan koordinasi tiga merek Anda.</p></div>
+    <div class="page-heading"><span>RINGKASAN OPERASIONAL</span><h1>Dashboard</h1><p>Satu pandangan untuk menjaga konten dan koordinasi setiap merek Anda.</p></div>
     <form class="company-filter" method="get" action="<?= escape($app->basePath() . '/index.php') ?>">
         <input type="hidden" name="page" value="admin">
         <input type="hidden" name="section" value="dashboard">
@@ -35,13 +35,14 @@ $scopeName = $selectedCompany === null ? 'Semua perusahaan' : $selectedCompany['
             $companyId = (int) $company['id'];
             $companyStatuses = $dashboard['by_company'][$companyId];
             $companyMetrics = Dashboard::metricCounts($companyStatuses);
-            $initials = match ($company['slug']) {
-                'signal-prima-solusi' => 'SPS', 'netindo-persada-nusantara' => 'NPN', 'mega-data-link' => 'MDL',
-                default => mb_strtoupper(mb_substr($company['name'], 0, 3)),
-            };
+            $words = preg_split('/\s+/u', trim((string) $company['name']), -1, PREG_SPLIT_NO_EMPTY) ?: ['?'];
+            $initials = count($words) > 1
+                ? implode('', array_map(static fn (string $word): string => mb_substr($word, 0, 1), array_slice($words, 0, 3)))
+                : mb_substr($words[0], 0, 2);
+            $initials = mb_strtoupper($initials);
         ?>
             <article class="company-card">
-                <div class="company-card-title"><span class="company-symbol company-<?= escape($company['slug']) ?>"><?= escape($initials) ?></span><div><h3><?= escape($company['name']) ?></h3><span><?= escape($company['timezone']) ?> · <?= $company['status'] === 'active' ? 'Aktif' : 'Nonaktif' ?></span></div></div>
+                <div class="company-card-title"><span class="company-symbol company-tone-<?= $companyId % 3 ?>"><?= escape($initials) ?></span><div><h3><?= escape($company['name']) ?></h3><span><?= escape($company['timezone']) ?> · <?= $company['status'] === 'active' ? 'Aktif' : 'Nonaktif' ?></span></div></div>
                 <div class="company-summary"><span><strong><?= array_sum($companyStatuses) ?></strong> Total konten</span><span><strong><?= $companyMetrics['review'] ?></strong> Perlu review</span><span><strong><?= $companyMetrics['failed'] ?></strong> Gagal</span></div>
                 <ul class="channel-list">
                     <?php foreach (Dashboard::PLATFORMS as $platform => $label):

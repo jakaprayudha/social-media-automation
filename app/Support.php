@@ -200,6 +200,10 @@ final class App
     }
 }
 
+/** Product brand. Change here to rebrand the whole app (pages, emails, CLI). */
+const BRAND_NAME = 'Postora';
+const BRAND_TAGLINE = 'SOCIAL CONTENT STUDIO';
+
 function escape(string $value): string
 {
     return htmlspecialchars($value, ENT_QUOTES | ENT_SUBSTITUTE, 'UTF-8');

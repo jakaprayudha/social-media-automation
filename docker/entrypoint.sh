@@ -1,0 +1,21 @@
+#!/bin/sh
+# Prepare the Railway Volume, apply migrations, start background workers, then run the given command (Apache).
+set -eu
+
+STORAGE_PATH="${STORAGE_PATH:-/data}"
+if [ -z "${APP_KEY:-}" ]; then
+    echo "APP_KEY belum diisi. Buat dengan: php bin/console.php key:generate lalu simpan di Railway Variables." >&2
+    exit 1
+fi
+
+mkdir -p "$STORAGE_PATH"
+chown -R www-data:www-data "$STORAGE_PATH"
+chmod 0700 "$STORAGE_PATH"
+
+runuser -u www-data -- php /app/bin/console.php migrate
+
+if [ "${RUN_WORKERS:-1}" = "1" ]; then
+    runuser -u www-data -- /app/docker/worker.sh &
+fi
+
+exec "$@"

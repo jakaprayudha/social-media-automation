@@ -44,7 +44,7 @@ final class Mailer
         }
         $mail = $app->config['mail'];
         $fromAddress = $mail['transport'] === 'file' ? 'development@localhost.test' : $mail['from_address'];
-        $fromName = mb_encode_mimeheader($mail['from_name'] ?? 'Ruang Social', 'UTF-8', 'B', "\r\n");
+        $fromName = mb_encode_mimeheader($mail['from_name'] ?? BRAND_NAME, 'UTF-8', 'B', "\r\n");
         $message = 'Date: ' . gmdate('D, d M Y H:i:s') . " +0000\r\n"
             . 'Message-ID: <reset-' . $jobId . '-' . hash_hmac('sha256', (string) $jobId, $app->key)
             . '@' . parse_url($app->baseUrl, PHP_URL_HOST) . ">\r\n"

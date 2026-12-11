@@ -11,7 +11,7 @@ $title = match (true) {
     default => 'Selamat datang kembali',
 };
 $description = match (true) {
-    $signedIn => 'Autentikasi berhasil. Ruang kerja Anda akan dikembangkan pada tahap berikutnya.',
+    $signedIn => 'Anda sudah masuk dan dapat langsung membuka ruang kerja.',
     $page === 'forgot' => 'Masukkan email akun Anda. Kami akan memproses permintaan tautan untuk mengatur ulang kata sandi.',
     $page === 'reset' => 'Pilih kata sandi yang kuat dan berbeda dari yang Anda gunakan di layanan lain.',
     default => 'Masuk untuk melanjutkan ke ruang kerja marketing Anda.',
@@ -25,40 +25,43 @@ $assetBase = $app->basePath() . '/assets';
     <meta name="viewport" content="width=device-width, initial-scale=1">
     <meta name="color-scheme" content="light">
     <meta name="robots" content="noindex, nofollow">
-    <title><?= escape($title) ?> — Ruang Social</title>
+    <title><?= escape($title) ?> — <?= escape(BRAND_NAME) ?></title>
     <link rel="icon" href="<?= escape($assetBase) ?>/favicon.svg" type="image/svg+xml">
-    <link rel="stylesheet" href="<?= escape($assetBase) ?>/auth.css">
-    <script src="<?= escape($assetBase) ?>/auth.js" defer></script>
+    <link rel="stylesheet" href="<?= escape($assetBase) ?>/auth.css?v=<?= filemtime(dirname(__DIR__) . '/public/assets/auth.css') ?>">
+    <script src="<?= escape($assetBase) ?>/auth.js?v=<?= filemtime(dirname(__DIR__) . '/public/assets/auth.js') ?>" defer></script>
 </head>
 <body>
 <a class="skip-link" href="#auth-form">Lewati ke formulir</a>
 <main class="auth-shell">
-    <aside class="brand-panel" aria-label="Tentang Ruang Social">
-        <a class="brand" href="<?= escape($app->url()) ?>" aria-label="Ruang Social, halaman masuk">
-            <span class="brand-mark"><?= icon('layers') ?></span>
-            <span>ruang<span class="brand-accent">social</span><small>MARKETING WORKSPACE</small></span>
+    <aside class="brand-panel" aria-label="Tentang <?= escape(BRAND_NAME) ?>">
+        <div class="aurora" aria-hidden="true"><span></span><span></span><span></span></div>
+        <a class="brand" href="<?= escape($app->url('home')) ?>" aria-label="<?= escape(BRAND_NAME) ?>, beranda">
+            <span class="brand-mark"><?= icon('logo') ?></span>
+            <span>post<span class="brand-accent">ora</span><small><?= escape(BRAND_TAGLINE) ?></small></span>
         </a>
         <div class="brand-copy">
-            <span class="eyebrow"><span class="status-dot"></span> TIGA MEREK. SATU RUANG KERJA.</span>
-            <h1>Konten terarah.<br>Tim selaras.<br><span>Merek bertumbuh.</span></h1>
-            <p>Ruang untuk merencanakan ide, menyelaraskan persetujuan, dan menjaga konsistensi setiap merek Anda.</p>
+            <span class="eyebrow"><span class="status-dot"></span> SEMUA KONTEN. SATU RUANG KERJA.</span>
+            <h1>Rencanakan konten<br>lebih cepat, <span>tampil<br>lebih konsisten.</span></h1>
+            <p>Kelola ide, kalender, kampanye, dan materi visual berbantuan AI dari satu dasbor yang rapi.</p>
         </div>
+        <ul class="feature-list" aria-label="Fitur utama">
+            <li><i><?= icon('calendar') ?></i><div><strong>Kalender konten</strong><span>Jadwal dan momen penting dalam satu tampilan.</span></div></li>
+            <li><i><?= icon('spark') ?></i><div><strong>Studio AI</strong><span>Draf caption dan visual siap direvisi.</span></div></li>
+            <li><i><?= icon('flag') ?></i><div><strong>Kampanye terarah</strong><span>Kelompokkan konten sesuai tujuan dan periode.</span></div></li>
+        </ul>
         <div class="workspace-preview" aria-hidden="true">
-            <div class="preview-top"><span class="preview-title"><?= icon('layers') ?> Ruang kolaborasi</span><span class="preview-badge">ALUR KONTEN</span></div>
+            <div class="preview-top"><span class="preview-title"><?= icon('trend') ?> Alur konten</span><span class="preview-badge"><span class="live-dot"></span>AKTIF</span></div>
             <div class="preview-flow">
-                <span><i><?= icon('spark') ?></i>Ide &amp; draft</span>
-                <b><?= icon('arrow') ?></b>
-                <span><i><?= icon('check') ?></i>Review tim</span>
-                <b><?= icon('arrow') ?></b>
-                <span><i><?= icon('layers') ?></i>Publikasi</span>
+                <span><i><?= icon('spark') ?></i>Ide</span>
+                <b></b>
+                <span><i><?= icon('file') ?></i>Draft</span>
+                <b></b>
+                <span><i><?= icon('check') ?></i>Review</span>
+                <b></b>
+                <span><i><?= icon('send') ?></i>Publikasi</span>
             </div>
-            <div class="preview-bottom"><span class="avatar-stack"><i>S</i><i>N</i><i>M</i></span><span>Kolaborasi lintas merek,<br><strong>dengan kontrol yang jelas.</strong></span></div>
         </div>
-        <div class="company-list">
-            <span>UNTUK TIM DI</span>
-            <div><p>Signal Prima<br><strong>Solusi</strong></p><p>Netindo Persada<br><strong>Nusantara</strong></p><p>Mega Data<br><strong>Link</strong></p></div>
-        </div>
-        <div class="brand-footer"><span>Dirancang untuk tim marketing Indonesia.</span><span>© <?= date('Y') ?> Ruang Social</span></div>
+        <div class="brand-footer"><span>Dirancang untuk tim marketing.</span><span>© <?= date('Y') ?> <?= escape(BRAND_NAME) ?></span></div>
     </aside>
     <section class="form-panel" aria-labelledby="form-title">
         <div class="panel-top"><span class="workspace-tag"><?= icon('layers') ?> Akses ruang kerja</span><span class="language-tag">ID <span>•</span> Indonesia</span></div>
@@ -75,6 +78,9 @@ $assetBase = $app->basePath() . '/assets';
             <?php if ($notice !== null): ?>
                 <div class="alert alert-success" role="status"><?= icon('check') ?><p><?= escape((string) $notice) ?></p></div>
             <?php endif ?>
+            <?php if (($devResetUrl ?? null) !== null): ?>
+                <div class="alert alert-dev" role="status"><?= icon('link') ?><div><p><strong>Mode pengembangan:</strong> server email belum diatur, jadi tautan reset ditampilkan di sini. Matikan <code>dev_show_reset_link</code> di produksi.</p><a class="dev-link" href="<?= escape($devResetUrl) ?>">Buka tautan reset kata sandi <?= icon('arrow') ?></a></div></div>
+            <?php endif ?>
             <?php if ($error !== null): ?>
                 <div class="alert alert-error" role="alert"><?= icon('shield') ?><p><?= escape($error) ?></p></div>
             <?php endif ?>
@@ -84,10 +90,10 @@ $assetBase = $app->basePath() . '/assets';
                     <div><strong><?= escape($user['name']) ?></strong><span><?= escape($user['email']) ?></span><small>Admin sistem</small></div>
                     <?= icon('shield') ?>
                 </div>
-                <div class="scope-note">Tahap awal: login dan pemulihan akun. Kalender, konten, dan fitur lainnya belum diaktifkan.</div>
+                <a class="primary-button" href="<?= escape($app->url('admin')) ?>">Buka ruang kerja <?= icon('arrow') ?></a>
                 <form action="<?= escape($app->url('logout')) ?>" method="post" data-auth-form>
                     <input type="hidden" name="csrf" value="<?= escape($csrf) ?>">
-                    <button class="primary-button" type="submit">Keluar dari akun <?= icon('arrow') ?></button>
+                    <button class="secondary-button" type="submit"><?= icon('logout') ?> Keluar dari akun</button>
                 </form>
             <?php elseif ($page === 'reset' && !$resetUsable): ?>
                 <div class="empty-state"><?= icon('shield') ?><h3>Tautan tidak dapat digunakan</h3><p>Tautan tidak valid, sudah digunakan, atau telah kedaluwarsa. Minta tautan baru untuk melanjutkan.</p></div>
@@ -101,7 +107,7 @@ $assetBase = $app->basePath() . '/assets';
                     <?php if ($page !== 'reset'): ?>
                         <div class="field">
                             <label for="email">Email kerja</label>
-                            <div class="input-wrap"><?= icon('mail') ?><input id="email" name="email" type="email" autocomplete="username" placeholder="nama@perusahaan.com" maxlength="254" value="<?= escape($emailInput) ?>" required autocapitalize="none" spellcheck="false"></div>
+                            <div class="input-wrap"><?= icon('mail') ?><input id="email" name="email" type="email" autocomplete="username" placeholder="nama@email.com" maxlength="254" value="<?= escape($emailInput) ?>" required autocapitalize="none" spellcheck="false"></div>
                         </div>
                     <?php endif ?>
                     <?php if ($page !== 'forgot'): ?>
@@ -125,14 +131,14 @@ $assetBase = $app->basePath() . '/assets';
                     <p class="submit-status" role="status" data-submit-status></p>
                 </form>
                 <?php if ($page === 'login'): ?>
-                    <div class="access-note">Belum memiliki akses? <span>Hubungi admin perusahaan Anda.</span></div>
+                    <div class="access-note">Belum memiliki akses? <span>Hubungi administrator Anda.</span></div>
                 <?php elseif ($page === 'forgot'): ?>
                     <div class="access-note">Sudah ingat kata sandi? <a href="<?= escape($app->url()) ?>">Masuk sekarang</a></div>
                 <?php endif ?>
             <?php endif ?>
             <div class="security-note"><?= icon('shield') ?><span>Akses terlindungi. Jangan bagikan kata sandi<br>atau tautan pemulihan akun Anda.</span></div>
         </div>
-        <footer class="form-footer"><span>Ruang Social · Workspace internal</span><span><?= icon('lock') ?> Akses khusus pengguna terdaftar</span></footer>
+        <footer class="form-footer"><span><?= escape(BRAND_NAME) ?> · Workspace internal</span><span><?= icon('lock') ?> Akses khusus pengguna terdaftar</span></footer>
     </section>
 </main>
 </body>

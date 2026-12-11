@@ -61,8 +61,8 @@ try {
         echo 'Form terlalu besar.';
         exit;
     }
-    $page = $_GET['page'] ?? 'login';
-    if (!is_string($page) || !in_array($page, ['login', 'forgot', 'reset', 'logout', 'admin'], true)) {
+    $page = $_GET['page'] ?? 'home';
+    if (!is_string($page) || !in_array($page, ['home', 'login', 'forgot', 'reset', 'logout', 'admin'], true)) {
         http_response_code(404);
         echo 'Halaman tidak ditemukan.';
         exit;
@@ -70,6 +70,16 @@ try {
     $auth = new Auth($app);
     $auth->startSession();
     $user = $auth->user();
+    if ($page === 'home') {
+        if ($method !== 'GET') {
+            header('Allow: GET');
+            http_response_code(405);
+            echo 'Metode request tidak didukung.';
+            exit;
+        }
+        require dirname(__DIR__) . '/templates/landing.php';
+        exit;
+    }
     if ($page === 'login' && $user !== null && $method === 'GET') {
         redirectTo($app->url('admin'));
     }
@@ -298,7 +308,8 @@ try {
         }
     }
     $notice = $_SESSION['notice'] ?? null;
-    unset($_SESSION['notice']);
+    $devResetUrl = $page === 'forgot' && is_string($_SESSION['dev_reset_url'] ?? null) ? $_SESSION['dev_reset_url'] : null;
+    unset($_SESSION['notice'], $_SESSION['dev_reset_url']);
     $error = null;
     $emailInput = '';
     $resetUsable = false;
@@ -602,6 +613,9 @@ try {
                 $result = $auth->requestReset($email, $ip);
                 if ($result === 'accepted') {
                     $_SESSION['notice'] = 'Jika email terdaftar dan akun aktif, permintaan tautan reset akan diproses. Periksa kotak masuk dan folder spam.';
+                    if ($auth->developmentResetUrl() !== null) {
+                        $_SESSION['dev_reset_url'] = $auth->developmentResetUrl();
+                    }
                     redirectTo($app->url('forgot'));
                 }
                 http_response_code($result === 'rate_limited' ? 429 : 503);

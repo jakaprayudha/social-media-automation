@@ -1,4 +1,4 @@
-# Ruang Social
+# Postora
 
 Aplikasi internal HTML/CSS/JavaScript + PHP + SQLite untuk Social Media Automation. Kebutuhan produk ada di [PRD](./prd.md).
 
@@ -158,7 +158,7 @@ CSS/JS/favicon, navigasi, form, dan redirect menggunakan path same-origin. Karen
 5. Pasang cron setiap menit, dengan path PHP CLI yang sesuai:
 
    ```cron
-   * * * * * /usr/bin/php /home/ACCOUNT/ruang-social/bin/console.php mail:work >> /home/ACCOUNT/ruang-social/var/logs/cron.log 2>&1
+   * * * * * /usr/bin/php /home/ACCOUNT/postora/bin/console.php mail:work >> /home/ACCOUNT/postora/var/logs/cron.log 2>&1
    ```
 
 6. Verifikasi HTTPS, SMTP nyata, interval cron, serta penolakan akses HTTP terhadap konfigurasi/database/log/session. `.htaccess` adalah tambahan proteksi Apache, bukan pengganti pemisahan document root. Hosting harus mengizinkan directive yang digunakan; minta provider menyesuaikan VirtualHost bila override dibatasi.
@@ -173,12 +173,39 @@ Tanpa cron/PHP CLI, request email dapat masuk antrean tetapi **tidak terkirim**.
 - Set `environment=production` dan `base_url=https://...`, SMTP berautentikasi TLS/STARTTLS. TLS SMTP diverifikasi; tidak ada transport SMTP plaintext. Pastikan provider mengizinkan sender dan outbound SMTP.
 - `HTTPS` harus diteruskan dengan benar ke PHP-FPM. Jika ada reverse proxy, terminasi TLS dan konfigurasi HTTPS dilakukan oleh administrator; aplikasi tidak mempercayai `X-Forwarded-Proto` atau `X-Forwarded-For` dari request.
 - Terapkan migrasi setelah backup konsisten; migrasi tidak menghapus data. Jalankan `preflight` lalu smoke test login/reset/logout menggunakan akun uji.
-- Untuk worker, gunakan cron atau contoh [service](./deploy/ruang-mail.service) + [timer](./deploy/ruang-mail.timer). Sesuaikan path/user, lalu install unit, `systemctl daemon-reload`, dan `systemctl enable --now ruang-mail.timer`. Worker batch sama dengan shared hosting; tidak bergantung pada browser. Cron dan timer tidak perlu dijalankan sekaligus.
+- Untuk worker, gunakan cron atau contoh [service](./deploy/postora-mail.service) + [timer](./deploy/postora-mail.timer). Sesuaikan path/user, lalu install unit, `systemctl daemon-reload`, dan `systemctl enable --now postora-mail.timer`. Worker batch sama dengan shared hosting; tidak bergantung pada browser. Cron dan timer tidak perlu dijalankan sekaligus.
 - Worker memproses maksimum 10 job per batch, berhenti mengambil job baru setelah 50 detik. SMTP timeout maksimum 60 detik; lease 120 detik. Claim atomik dan lease mencegah double-claim. Pengiriman SMTP bisa berulang bila proses crash setelah server menerima email tetapi sebelum status tersimpan; Message-ID dan tautan yang sama dipertahankan, dan token tetap sekali pakai.
 - Kegagalan SMTP mendapat maksimum 5 upaya dengan backoff/jitter. Job terminal kehilangan payload; catatan error berupa kategori/kode saja. `mail:work` exit nonzero saat ada retry/gagal. Pantau cron/systemd, heartbeat `mail.worker_completed` di log privat, dan `php bin/console.php mail:status` untuk antrean tertunda/gagal.
 - Session disimpan di direktori privat. Tidak ada endpoint health/admin/setup yang membuka secret.
 - URL email reset berisi token. **Jangan simpan query string** di access log, reverse-proxy log, error/APM trace, atau analytics. Log hanya method/path/status; konfigurasi contoh Nginx tidak mencatat query di access log. Tinjau juga error log/provider hosting karena pesan server dapat menyertakan request lengkap. Jangan aktifkan debug/request capture pada route reset. Halaman segera menghapus token dari address bar lewat redirect, memakai `Referrer-Policy: no-referrer` dan tanpa resource pihak ketiga.
 - Aplikasi tidak mengaktifkan publikasi sosial atau provider AI pada tahap ini.
+
+## Deploy ke Railway (Docker)
+
+Repo ini berisi `Dockerfile` (PHP 8.3 + Apache), `docker/`, `config/railway.php`, dan `railway.json`. Konfigurasi dibaca dari Railway Variables; `config/local.php` tidak ikut ke image.
+
+1. Push repo ke GitHub, lalu di Railway: **New Project → Deploy from GitHub repo**. Railway otomatis memakai `Dockerfile`.
+2. **Tambahkan Volume** ke service dengan mount path `/data` (SQLite, session, log, dan gambar AI disimpan di sini). Tanpa volume, semua data hilang setiap deploy.
+3. **Settings → Networking → Generate Domain**. URL otomatis terbaca dari `RAILWAY_PUBLIC_DOMAIN`; isi `APP_URL` bila memakai domain sendiri (wajib `https://`).
+4. Isi **Variables**:
+
+| Variabel | Wajib | Keterangan |
+|---|---|---|
+| `APP_KEY` | Ya | 64 karakter hex dari `php bin/console.php key:generate`. Jangan diganti setelah ada data (payload email terenkripsi). |
+| `APP_URL` | Bila domain sendiri | Contoh `https://social.domainanda.com` |
+| `GEMINI_API_KEY`, `GEMINI_MODEL` | Untuk Studio AI | Worker AI hanya berjalan bila key diisi. |
+| `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS` | Untuk reset password | `MAIL_ENCRYPTION` = `starttls` (587) atau `tls` (465). |
+| `AI_WORKER_INTERVAL` | Tidak | Jeda worker dalam detik, default 15. |
+
+5. Setelah deploy pertama, buat admin lewat `railway ssh` (perintah harus dijalankan sebagai `www-data` agar file SQLite tetap bisa ditulis web):
+
+```sh
+runuser -u www-data -- php /app/bin/console.php admin:create
+# lupa kata sandi tanpa SMTP:
+runuser -u www-data -- php /app/bin/console.php admin:password EMAIL
+```
+
+Catatan: biarkan **1 replica** (SQLite tidak boleh dibagi antar instance). Worker `mail:work` (tiap 60 detik, juga generator ide peringatan) dan `ai:work` berjalan di container yang sama karena volume Railway hanya menempel ke satu service; set `RUN_WORKERS=0` untuk mematikannya. TLS diakhiri di edge Railway dan diteruskan lewat `X-Forwarded-Proto`. Untuk memindahkan data lokal, salin `var/app.sqlite` (dan `var/ai-images/`) ke `/data` saat service berhenti menulis, dengan `APP_KEY` yang sama.
 
 ## Backup, retensi, dan pemindahan
 
