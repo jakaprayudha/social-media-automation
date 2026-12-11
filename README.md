@@ -196,6 +196,7 @@ Repo ini berisi `Dockerfile` (PHP 8.3 + Apache), `docker/`, `config/railway.php`
 | `GEMINI_API_KEY`, `GEMINI_MODEL` | Untuk Studio AI | Worker AI hanya berjalan bila key diisi. |
 | `MAIL_HOST`, `MAIL_PORT`, `MAIL_USERNAME`, `MAIL_PASSWORD`, `MAIL_FROM_ADDRESS` | Untuk reset password | `MAIL_ENCRYPTION` = `starttls` (587) atau `tls` (465). |
 | `AI_WORKER_INTERVAL` | Tidak | Jeda worker dalam detik, default 15. |
+| `ADMIN_EMAIL`, `ADMIN_PASSWORD`, `ADMIN_NAME` | Opsional (testing) | Membuat admin pertama saat container start bila email belum terdaftar. Tidak pernah mengubah akun yang sudah ada. Hapus `ADMIN_PASSWORD` setelah admin dibuat. |
 
 5. Setelah deploy pertama, buat admin lewat `railway ssh` (perintah harus dijalankan sebagai `www-data` agar file SQLite tetap bisa ditulis web):
 

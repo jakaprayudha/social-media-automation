@@ -48,6 +48,7 @@ try {
             . "  migrate        Apply SQLite migrations without dropping data\n"
             . "  admin:create   Create an administrator interactively\n"
             . "  admin:password EMAIL   Set a new password without email (revokes sessions, clears lockouts)\n"
+            . "  admin:ensure   Create the admin from ADMIN_EMAIL/ADMIN_PASSWORD/ADMIN_NAME if missing (non-interactive)\n"
             . "  calendar:enable EMAIL   Enable observance ideas with this administrator as owner\n"
             . "  calendar:generate [YEAR]   Generate missing ideas (defaults to current year)\n"
             . "  mail:work      Process up to 10 reset emails (cron-safe)\n"
@@ -133,6 +134,32 @@ try {
                 throw new RuntimeException('Email tidak terdaftar.');
             }
             echo "Kata sandi diperbarui. Semua session lama dicabut dan batas percobaan login direset.\n";
+            break;
+        case 'admin:ensure':
+            $email = emailAddress((string) getenv('ADMIN_EMAIL'));
+            $password = (string) getenv('ADMIN_PASSWORD');
+            $name = trim((string) (getenv('ADMIN_NAME') ?: 'Administrator'));
+            if ($email === null || $password === '') {
+                echo "ADMIN_EMAIL/ADMIN_PASSWORD tidak diisi; admin tidak dibuat.\n";
+                break;
+            }
+            if (($problem = passwordProblem($password)) !== null || mb_strlen($name) > 100) {
+                throw new RuntimeException($problem ?? 'Nama administrator terlalu panjang.');
+            }
+            $created = $app->transaction(function (PDO $db) use ($app, $name, $email, $password): bool {
+                $query = $db->prepare('SELECT 1 FROM users WHERE email = ?');
+                $query->execute([$email]);
+                if ($query->fetchColumn()) {
+                    return false;
+                }
+                $db->prepare('INSERT INTO users (name, email, password_hash, created_at, updated_at) VALUES (?, ?, ?, ?, ?)')
+                    ->execute([$name, $email, password_hash($password, PASSWORD_DEFAULT), time(), time()]);
+                $app->audit('admin.created', (int) $db->lastInsertId());
+                return true;
+            });
+            echo $created
+                ? "Administrator dibuat dari environment.\n"
+                : "Administrator sudah ada; kata sandi tidak diubah.\n";
             break;
         case 'mail:work':
             $ideas = (new ObservanceAutomation($app))->generate(ObservanceAutomation::currentYear());

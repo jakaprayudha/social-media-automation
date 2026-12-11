@@ -13,6 +13,8 @@ chown -R www-data:www-data "$STORAGE_PATH"
 chmod 0700 "$STORAGE_PATH"
 
 runuser -u www-data -- php /app/bin/console.php migrate
+# Optional first admin for test environments (ADMIN_EMAIL + ADMIN_PASSWORD). Never overwrites an existing account.
+runuser -u www-data -- php /app/bin/console.php admin:ensure
 
 if [ "${RUN_WORKERS:-1}" = "1" ]; then
     runuser -u www-data -- /app/docker/worker.sh &
