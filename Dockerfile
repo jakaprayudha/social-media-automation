@@ -2,8 +2,10 @@
 FROM php:8.3-apache-bookworm
 
 # The official image already ships pdo_sqlite, mbstring, sodium, openssl and curl (with SMTP).
+# mod_php requires the prefork MPM: remove any other MPM so Apache never sees two of them.
 RUN docker-php-ext-install opcache \
-    && a2enmod rewrite headers remoteip \
+    && rm -f /etc/apache2/mods-enabled/mpm_*.load /etc/apache2/mods-enabled/mpm_*.conf \
+    && a2enmod mpm_prefork rewrite headers remoteip \
     && a2dissite 000-default \
     && rm -f /etc/apache2/conf-enabled/other-vhosts-access-log.conf \
     && mv "$PHP_INI_DIR/php.ini-production" "$PHP_INI_DIR/php.ini"

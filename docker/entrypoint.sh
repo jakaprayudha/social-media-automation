@@ -20,4 +20,12 @@ if [ "${RUN_WORKERS:-1}" = "1" ]; then
     runuser -u www-data -- /app/docker/worker.sh &
 fi
 
+# Guard against a second MPM being enabled at runtime (Apache refuses to start with more than one).
+for mpm in /etc/apache2/mods-enabled/mpm_*.load; do
+    case "$mpm" in
+        */mpm_prefork.load) ;;
+        *) if [ -e "$mpm" ]; then rm -f "$mpm" "${mpm%.load}.conf"; fi ;;
+    esac
+done
+
 exec "$@"
