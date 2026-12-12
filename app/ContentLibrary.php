@@ -87,9 +87,14 @@ final class ContentLibrary
                 $query->execute([$id]);
                 $images = $query->fetchAll();
             }
+            $countQuery = $db->prepare('SELECT status, COUNT(*) FROM content_items WHERE deleted_at IS NULL'
+                . ($companyId === null ? '' : ' AND company_id = ?') . ' GROUP BY status');
+            $countQuery->execute($companyId === null ? [] : [$companyId]);
+            $statusCounts = array_map('intval', $countQuery->fetchAll(PDO::FETCH_KEY_PAIR));
             $result = compact('companies', 'campaigns', 'items', 'detail', 'images', 'total', 'pages', 'page', 'status', 'search');
             $result['selected_company'] = $selectedCompany;
             $result['selected_campaign'] = $selectedCampaign;
+            $result['status_counts'] = $statusCounts;
             $db->commit();
             return $result;
         } catch (Throwable $error) {

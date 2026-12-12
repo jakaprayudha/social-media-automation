@@ -102,7 +102,16 @@ try {
         }
         $adminActions = [
             'ai' => ['create_ai_brief', 'generate_ai', 'save_ai_content', 'generate_image', 'attach_image'],
-            'content' => ['create_content', 'update_content', 'delete_content'],
+            'content' => ['create_content', 'update_content', 'delete_content', 'submit_review'],
+            'templates' => ['save_template', 'archive_template', 'restore_template'],
+            'approvals' => ['approve_content', 'request_revision'],
+            'queue' => ['schedule_content', 'unschedule_content', 'mark_published', 'mark_failed', 'retry_content', 'cancel_content'],
+            'publications' => ['retry_content'],
+            'accounts' => ['save_account', 'delete_account'],
+            'companies' => ['save_company', 'activate_company', 'deactivate_company'],
+            'brands' => ['save_brand'],
+            'users' => ['create_user', 'activate_user', 'deactivate_user', 'send_reset', 'rename_user'],
+            'settings' => ['change_password'],
             'calendar' => ['create_content', 'delete_content', 'automation_enable', 'automation_disable', 'generate_ideas'],
             'campaigns' => ['create_campaign', 'update_campaign', 'archive_campaign', 'assign_content'],
         ];
@@ -161,8 +170,25 @@ try {
                 }
             } catch (InvalidArgumentException $validationError) {
                 http_response_code(400);
-                echo escape($validationError->getMessage());
-                exit;
+                if ($method === 'POST' || isset($_GET['image']) || isset($_GET['download'])) {
+                    echo escape($validationError->getMessage());
+                    exit;
+                }
+                // Keep the admin layout and fall back to the brief history instead of a bare error page.
+                $filterError = $validationError->getMessage() . ' Menampilkan riwayat Studio AI.';
+                $companyScope = is_string($companyInput) && preg_match('/\A[1-9][0-9]{0,8}\z/', $companyInput) ? (int) $companyInput : null;
+                try {
+                    $studioData = (new AiStudio($app))->snapshot($companyScope, null);
+                } catch (InvalidArgumentException) {
+                    $studioData = (new AiStudio($app))->snapshot(null, null);
+                }
+                $aiImages = [];
+            }
+            $aiBrands = (new BrandProfiles($app))->all();
+            $brandForCompany = $aiBrands[(int) ($studioData['selected_company']['id'] ?? 0)] ?? null;
+            if ($method === 'GET' && $brandForCompany !== null) {
+                $aiForm['audience'] = $brandForCompany['audience'] !== '' ? mb_substr($brandForCompany['audience'], 0, 500) : $aiForm['audience'];
+                $aiForm['tone'] = $brandForCompany['voice'] !== '' ? mb_substr($brandForCompany['voice'], 0, 200) : $aiForm['tone'];
             }
         }
         if (in_array($section, ['calendar', 'content'], true)) {
@@ -170,6 +196,7 @@ try {
             $contentForm = [
                 'title' => '', 'brief' => '', 'company_id' => '', 'format' => 'unspecified',
                 'status' => 'idea', 'planned_at' => '', 'creation_key' => $_SESSION['content_creation_key'], 'campaign_id' => '',
+                'template_id' => '',
             ];
             $contentFormOpen = false;
         }
@@ -219,9 +246,245 @@ try {
                 }
             } catch (InvalidArgumentException $validationError) {
                 http_response_code(400);
-                echo escape($validationError->getMessage());
+                if ($method === 'POST') {
+                    echo escape($validationError->getMessage());
+                    exit;
+                }
+                $editRejected = isset($contentData) && isset($_GET['edit']);
+                $contentEdit = false;
+                $contentFormOpen = false;
+                if ($editRejected) {
+                    $filterError = 'Konten ini tidak dapat diedit. Hanya Ide dan Brief dari perusahaan aktif yang dapat diubah.';
+                } else {
+                    $filterError = $validationError->getMessage() . ' Filter disesuaikan agar daftar tetap dapat ditampilkan.';
+                    $library = new ContentLibrary($app);
+                    $safeCompany = is_string($companyInput) && preg_match('/\A[1-9][0-9]{0,8}\z/', $companyInput) ? (int) $companyInput : null;
+                    $safeStatus = is_string($statusInput) && isset(Dashboard::STATUSES[$statusInput]) ? $statusInput : 'all';
+                    $safeSearch = is_string($searchInput) && mb_strlen($searchInput) <= 200 && !str_contains($searchInput, "\0") ? trim($searchInput) : '';
+                    try {
+                        $contentData = $library->snapshot($safeCompany, $safeStatus, null, $safeSearch, 1, null);
+                    } catch (InvalidArgumentException) {
+                        $contentData = $library->snapshot(null, 'all', null, '', 1, null);
+                    }
+                    $contentVersion = null;
+                }
+            }
+            if ($method === 'GET' && !$contentEdit && isset($_GET['template'])) {
+                $templateInput = $_GET['template'];
+                $template = is_string($templateInput) && preg_match('/\A[1-9][0-9]{0,8}\z/', $templateInput)
+                    ? (new ContentTemplates($app))->find((int) $templateInput) : null;
+                if ($template === null || $template['status'] !== 'active') {
+                    http_response_code(400);
+                    $filterError = 'Template tidak tersedia atau sudah diarsipkan.';
+                } else {
+                    $contentForm['brief'] = ContentTemplates::briefFrom($template);
+                    $contentForm['format'] = $template['format'];
+                    $contentForm['template_id'] = (string) $template['id'];
+                    if ($template['company_id'] !== null) {
+                        $contentForm['company_id'] = (string) $template['company_id'];
+                    }
+                    $contentFormOpen = true;
+                    $templateNotice = 'Brief diisi dari template "' . $template['name'] . '". Lengkapi judul lalu simpan.';
+                }
+            }
+            $reviewHistory = isset($contentData['detail']) && $contentData['detail'] !== null
+                ? (new Approvals($app))->history((int) $contentData['detail']['id']) : [];
+        }
+        $idPattern = '/\A[1-9][0-9]{0,8}\z/';
+        if (in_array($section, ['media', 'templates', 'approvals', 'queue', 'publications', 'accounts', 'brands', 'reports'], true)) {
+            $companyInput = $_GET['company'] ?? 'all';
+            $companyScope = is_string($companyInput) && preg_match($idPattern, $companyInput) ? (int) $companyInput : null;
+            $editorialCompanies = (new Dashboard($app))->companies();
+            $selectedCompany = null;
+            foreach ($editorialCompanies as $company) {
+                if ((int) $company['id'] === $companyScope) {
+                    $selectedCompany = $company;
+                }
+            }
+            if ($companyInput !== 'all' && $selectedCompany === null) {
+                http_response_code(400);
+                $filterError = 'Perusahaan yang dipilih tidak tersedia. Menampilkan semua perusahaan.';
+                $companyScope = null;
+            }
+        }
+        if ($section === 'media') {
+            $mediaFilters = [];
+            foreach (['platform' => 'all', 'ratio' => 'all', 'usage' => 'all', 'p' => '1'] as $key => $default) {
+                $value = $_GET[$key] ?? $default;
+                $mediaFilters[$key] = is_string($value) ? $value : $default;
+            }
+            try {
+                if (!preg_match('/\A[1-9][0-9]{0,4}\z/', $mediaFilters['p'])) {
+                    throw new InvalidArgumentException('Halaman galeri tidak valid.');
+                }
+                $mediaData = (new MediaLibrary($app))->listing($companyScope, $mediaFilters['platform'],
+                    $mediaFilters['ratio'], $mediaFilters['usage'], (int) $mediaFilters['p']);
+            } catch (InvalidArgumentException $validationError) {
+                http_response_code(400);
+                $filterError = $validationError->getMessage() . ' Filter direset.';
+                $mediaFilters = ['platform' => 'all', 'ratio' => 'all', 'usage' => 'all', 'p' => '1'];
+                $mediaData = (new MediaLibrary($app))->listing($companyScope, 'all', 'all', 'all', 1);
+            }
+        }
+        if ($section === 'templates') {
+            $_SESSION['template_creation_key'] ??= bin2hex(random_bytes(32));
+            $templateService = new ContentTemplates($app);
+            $templateForm = ['name' => '', 'company_id' => '', 'platform' => 'instagram', 'format' => 'image',
+                'body' => '', 'hashtags' => '', 'notes' => '', 'creation_key' => $_SESSION['template_creation_key']];
+            $templateFormOpen = false;
+            $templateEdit = null;
+            $templateStatus = is_string($_GET['status'] ?? null) ? $_GET['status'] : 'active';
+            $templateSearch = is_string($_GET['q'] ?? null) ? trim($_GET['q']) : '';
+            try {
+                $templateItems = $templateService->listing($companyScope, $templateStatus, $templateSearch);
+            } catch (InvalidArgumentException $validationError) {
+                http_response_code(400);
+                $filterError = $validationError->getMessage() . ' Filter direset.';
+                $templateStatus = 'active';
+                $templateSearch = '';
+                $templateItems = $templateService->listing($companyScope, 'active', '');
+            }
+            if (isset($_GET['edit'])) {
+                $editInput = $_GET['edit'];
+                $templateEdit = is_string($editInput) && preg_match($idPattern, $editInput) ? $templateService->find((int) $editInput) : null;
+                if ($templateEdit === null || $templateEdit['status'] !== 'active') {
+                    http_response_code(400);
+                    $filterError = 'Template tidak ditemukan atau sudah diarsipkan sehingga tidak dapat diedit.';
+                    $templateEdit = null;
+                } else {
+                    foreach (['name', 'platform', 'format', 'body', 'hashtags', 'notes'] as $field) {
+                        $templateForm[$field] = (string) $templateEdit[$field];
+                    }
+                    $templateForm['company_id'] = (string) ($templateEdit['company_id'] ?? '');
+                    $templateFormOpen = true;
+                }
+            } elseif ($selectedCompany !== null) {
+                $templateForm['company_id'] = (string) $selectedCompany['id'];
+            }
+        }
+        if ($section === 'approvals') {
+            $approvalTab = is_string($_GET['tab'] ?? null) ? $_GET['tab'] : 'pending_review';
+            if (!isset(Approvals::TABS[$approvalTab])) {
+                http_response_code(400);
+                $filterError = 'Tab persetujuan tidak dikenal. Menampilkan antrean yang menunggu review.';
+                $approvalTab = 'pending_review';
+            }
+            $approvalData = (new Approvals($app))->queue($companyScope, $approvalTab);
+        }
+        $intInput = static fn (string $key): ?int => is_string($_GET[$key] ?? null) && preg_match('/\A[1-9][0-9]{0,8}\z/', $_GET[$key]) ? (int) $_GET[$key] : null;
+        if ($section === 'queue') {
+            $queueData = (new Publishing($app))->queue($companyScope);
+            $queueBack = $app->url('admin') . '&' . http_build_query(['section' => 'queue', 'company' => $selectedCompany['id'] ?? 'all']);
+            $queueOpen = $intInput('id');
+        }
+        if ($section === 'publications') {
+            $historyFilter = is_string($_GET['filter'] ?? null) ? $_GET['filter'] : 'all';
+            $historyPage = $intInput('p') ?? 1;
+            try {
+                $historyData = (new Publishing($app))->history($companyScope, $historyFilter, $historyPage);
+            } catch (InvalidArgumentException $validationError) {
+                http_response_code(400);
+                $filterError = $validationError->getMessage() . ' Filter direset.';
+                $historyFilter = 'all';
+                $historyData = (new Publishing($app))->history($companyScope, 'all', 1);
+            }
+        }
+        if ($section === 'accounts') {
+            $accountService = new ChannelAccounts($app);
+            $accountItems = $accountService->listing($companyScope);
+            $accountForm = ['company_id' => (string) ($selectedCompany['id'] ?? ''), 'platform' => 'instagram', 'account_id' => '',
+                'display_name' => '', 'connection_status' => 'needs_authorization'];
+            $accountEdit = null;
+            $accountFormOpen = false;
+            if (isset($_GET['edit'])) {
+                $accountEdit = $intInput('edit') === null ? null : $accountService->find($intInput('edit'));
+                if ($accountEdit === null) {
+                    http_response_code(400);
+                    $filterError = 'Akun kanal tidak ditemukan.';
+                } else {
+                    foreach (array_keys($accountForm) as $field) {
+                        $accountForm[$field] = (string) $accountEdit[$field];
+                    }
+                    $accountFormOpen = true;
+                }
+            }
+        }
+        if ($section === 'companies') {
+            $companyService = new CompanyDirectory($app);
+            $companyItems = $companyService->listing();
+            $companyForm = ['name' => '', 'timezone' => 'Asia/Jakarta'];
+            $companyEdit = null;
+            $companyFormOpen = false;
+            if (isset($_GET['edit'])) {
+                $companyEdit = $intInput('edit') === null ? null : $companyService->find($intInput('edit'));
+                if ($companyEdit === null) {
+                    http_response_code(400);
+                    $filterError = 'Perusahaan tidak ditemukan.';
+                } else {
+                    $companyForm = ['name' => $companyEdit['name'], 'timezone' => $companyEdit['timezone']];
+                    $companyFormOpen = true;
+                }
+            }
+        }
+        if ($section === 'brands') {
+            $brandProfiles = (new BrandProfiles($app))->all();
+            $brandCompany = $selectedCompany ?? ($editorialCompanies[0] ?? null);
+            $brandProfile = $brandCompany === null ? null : ($brandProfiles[(int) $brandCompany['id']] ?? null);
+            $brandForm = [];
+            foreach (array_merge(array_keys(BrandProfiles::FIELDS), ['website', 'primary_color', 'secondary_color']) as $field) {
+                $brandForm[$field] = (string) ($brandProfile[$field] ?? '');
+            }
+        }
+        if ($section === 'users') {
+            $userService = new UserDirectory($app);
+            $userItems = $userService->listing();
+            $userForm = ['name' => '', 'email' => ''];
+            $userFormOpen = false;
+            $userResetLink = is_string($_SESSION['user_reset_link'] ?? null) ? $_SESSION['user_reset_link'] : null;
+            unset($_SESSION['user_reset_link']);
+        }
+        if ($section === 'reports') {
+            $jakarta = new DateTimeZone('Asia/Jakarta');
+            $reportFrom = is_string($_GET['from'] ?? null) ? $_GET['from'] : (new DateTimeImmutable('first day of this month', $jakarta))->format('Y-m-d');
+            $reportTo = is_string($_GET['to'] ?? null) ? $_GET['to'] : (new DateTimeImmutable('today', $jakarta))->format('Y-m-d');
+            try {
+                [$reportStart, $reportEnd] = Reports::range($reportFrom, $reportTo);
+            } catch (InvalidArgumentException $validationError) {
+                http_response_code(400);
+                $filterError = $validationError->getMessage() . ' Menampilkan bulan berjalan.';
+                $reportFrom = (new DateTimeImmutable('first day of this month', $jakarta))->format('Y-m-d');
+                $reportTo = (new DateTimeImmutable('today', $jakarta))->format('Y-m-d');
+                [$reportStart, $reportEnd] = Reports::range($reportFrom, $reportTo);
+            }
+            if (($_GET['download'] ?? null) === 'csv' && !isset($filterError) && $method === 'GET') {
+                (new Reports($app))->exportCsv($companyScope, $reportStart, $reportEnd);
                 exit;
             }
+            $reportData = (new Reports($app))->snapshot($companyScope, $reportStart, $reportEnd);
+        }
+        if ($section === 'audit') {
+            $auditGroup = is_string($_GET['group'] ?? null) ? $_GET['group'] : 'all';
+            $auditActor = $intInput('actor');
+            $auditFrom = is_string($_GET['from'] ?? null) ? $_GET['from'] : '';
+            $auditTo = is_string($_GET['to'] ?? null) ? $_GET['to'] : '';
+            $auditService = new AuditLog($app);
+            try {
+                $jakarta = new DateTimeZone('Asia/Jakarta');
+                $auditStart = $auditFrom === '' ? null : Input::date($auditFrom, $jakarta, 'Tanggal awal');
+                $auditEnd = $auditTo === '' ? null : Input::date($auditTo, $jakarta, 'Tanggal akhir')->modify('+1 day');
+                $auditData = $auditService->listing($auditGroup, $auditActor, $auditStart, $auditEnd, $intInput('p') ?? 1);
+            } catch (InvalidArgumentException $validationError) {
+                http_response_code(400);
+                $filterError = $validationError->getMessage() . ' Filter direset.';
+                $auditGroup = 'all';
+                $auditActor = null;
+                $auditFrom = $auditTo = '';
+                $auditData = $auditService->listing('all', null, null, null, 1);
+            }
+            $auditUsers = (new UserDirectory($app))->listing();
+        }
+        if ($section === 'settings') {
+            $systemStatus = (new SystemStatus($app))->snapshot();
         }
         if ($section === 'campaigns') {
             $_SESSION['campaign_creation_key'] ??= bin2hex(random_bytes(32));
@@ -301,16 +564,46 @@ try {
                     $dashboard = (new Dashboard($app))->snapshot($companyId);
                 }
             } catch (InvalidArgumentException) {
+                // Keep the admin layout: explain the problem and fall back to a valid view instead of a blank page.
                 http_response_code(400);
-                echo 'Perusahaan atau kampanye yang dipilih tidak tersedia.';
-                exit;
+                $editRejected = $section === 'campaigns' && isset($campaignData) && isset($_GET['edit'])
+                    && $campaignData['detail'] !== null;
+                $filterError = match (true) {
+                    $editRejected => 'Kampanye yang sudah diarsipkan tidak dapat diedit.',
+                    $section === 'calendar' => 'Kampanye yang dipilih tidak tersedia untuk perusahaan ini. Filter kampanye direset.',
+                    $section === 'campaigns' => 'Kampanye tidak ditemukan pada filter ini. Menampilkan daftar kampanye.',
+                    default => 'Perusahaan yang dipilih tidak tersedia. Menampilkan semua perusahaan.',
+                };
+                $fallback = static function (?int $scope) use ($app, $section, $monthInput, $statusInput): array {
+                    return match ($section) {
+                        'calendar' => (new ContentCalendar($app))->snapshot($scope, $monthInput, $statusInput, null),
+                        'campaigns' => (new Campaigns($app))->snapshot($scope, $statusInput, null),
+                        default => (new Dashboard($app))->snapshot($scope),
+                    };
+                };
+                if (!$editRejected) {
+                    try {
+                        $data = $fallback($companyId);
+                    } catch (InvalidArgumentException) {
+                        $data = $fallback(null);
+                    }
+                    if ($section === 'calendar') {
+                        $calendar = $data;
+                    } elseif ($section === 'campaigns') {
+                        $campaignData = $data;
+                        $campaignVersion = null;
+                    } else {
+                        $dashboard = $data;
+                    }
+                }
             }
         }
     }
     $notice = $_SESSION['notice'] ?? null;
     $devResetUrl = $page === 'forgot' && is_string($_SESSION['dev_reset_url'] ?? null) ? $_SESSION['dev_reset_url'] : null;
     unset($_SESSION['notice'], $_SESSION['dev_reset_url']);
-    $error = null;
+    $error = $filterError ?? null;
+    $notice ??= $templateNotice ?? null;
     $emailInput = '';
     $resetUsable = false;
     $mailConfigured = Mailer::configured($app);
@@ -439,6 +732,11 @@ try {
                     }
                     $targetId = (int) $idInput;
                 }
+                if ($action === 'submit_review') {
+                    (new Approvals($app))->submit($targetId, (int) $user['id'], formField('note'));
+                    $_SESSION['notice'] = 'Konten diajukan ke antrean Persetujuan. Belum ada publikasi.';
+                    redirectTo($app->url('admin') . '&section=content&id=' . $targetId . '#content-detail');
+                }
                 if ($action === 'delete_content') {
                     if (formField('confirm_delete') !== '1') {
                         throw new InvalidArgumentException('Konfirmasi penghapusan konten terlebih dahulu.');
@@ -467,12 +765,207 @@ try {
                     }
                     $id = $editor->create($contentForm, (int) $user['id']);
                     $_SESSION['content_creation_key'] = bin2hex(random_bytes(32));
+                    if (preg_match($idPattern, $contentForm['template_id'])) {
+                        (new ContentTemplates($app))->markUsed((int) $contentForm['template_id']);
+                    }
                 }
                 $_SESSION['notice'] = 'Konten disimpan. Tanggal rencana tidak memicu publikasi.';
                 redirectTo($app->url('admin') . '&section=content&id=' . $id);
             } catch (InvalidArgumentException $validationError) {
                 http_response_code(422);
                 $error = $validationError->getMessage();
+            }
+        } elseif ($page === 'admin' && $section === 'templates') {
+            try {
+                $action = formField('action');
+                $templateInput = formField('template_id');
+                if ($templateInput !== '' && !preg_match($idPattern, $templateInput)) {
+                    throw new InvalidArgumentException('ID template tidak valid.');
+                }
+                if ($action === 'save_template') {
+                    $templateFormOpen = true;
+                    foreach (array_keys($templateForm) as $field) {
+                        $templateForm[$field] = formField($field);
+                    }
+                    if ($templateInput === '') {
+                        if (!hash_equals($_SESSION['template_creation_key'], $templateForm['creation_key'])) {
+                            throw new InvalidArgumentException('Form template sudah digunakan atau kedaluwarsa. Muat ulang halaman.');
+                        }
+                        $templateService->save($templateForm, (int) $user['id']);
+                        $_SESSION['template_creation_key'] = bin2hex(random_bytes(32));
+                        $_SESSION['notice'] = 'Template baru disimpan dan siap digunakan dari menu Ide & draft.';
+                    } else {
+                        $templateEdit = $templateService->find((int) $templateInput);
+                        $versionInput = formField('version');
+                        if ($templateEdit === null || !preg_match($idPattern, $versionInput)) {
+                            throw new InvalidArgumentException('Template atau versinya tidak valid.');
+                        }
+                        $templateService->save($templateForm, (int) $user['id'], (int) $templateInput, (int) $versionInput);
+                        $_SESSION['notice'] = 'Perubahan template disimpan.';
+                    }
+                } else {
+                    $versionInput = formField('version');
+                    if ($templateInput === '' || !preg_match($idPattern, $versionInput)) {
+                        throw new InvalidArgumentException('Template atau versinya tidak valid.');
+                    }
+                    $archive = $action === 'archive_template';
+                    $templateService->setStatus((int) $templateInput, (int) $versionInput, $archive ? 'archived' : 'active', (int) $user['id']);
+                    $_SESSION['notice'] = $archive ? 'Template diarsipkan. Konten yang pernah memakainya tidak berubah.' : 'Template diaktifkan kembali.';
+                }
+                redirectTo($app->url('admin') . '&' . http_build_query(['section' => 'templates',
+                    'company' => $selectedCompany['id'] ?? 'all', 'status' => $templateStatus, 'q' => $templateSearch]));
+            } catch (InvalidArgumentException $validationError) {
+                http_response_code(422);
+                $error = $validationError->getMessage();
+            }
+        } elseif ($page === 'admin' && $section === 'approvals') {
+            try {
+                $contentInput = formField('content_id');
+                if (!preg_match($idPattern, $contentInput)) {
+                    throw new InvalidArgumentException('Pilih konten yang valid.');
+                }
+                $decision = formField('action') === 'approve_content' ? 'approve' : 'revise';
+                (new Approvals($app))->decide((int) $contentInput, (int) $user['id'], $decision, formField('note'));
+                $_SESSION['notice'] = $decision === 'approve'
+                    ? 'Konten disetujui. Persetujuan tidak memicu publikasi otomatis.'
+                    : 'Konten dikembalikan untuk revisi beserta catatan Anda.';
+                redirectTo($app->url('admin') . '&' . http_build_query(['section' => 'approvals',
+                    'company' => $selectedCompany['id'] ?? 'all', 'tab' => $approvalTab]));
+            } catch (InvalidArgumentException $validationError) {
+                http_response_code(422);
+                $error = $validationError->getMessage();
+                $approvalData = (new Approvals($app))->queue($companyScope, $approvalTab);
+            }
+        } elseif ($page === 'admin' && in_array($section, ['queue', 'publications', 'accounts', 'companies', 'brands', 'users', 'settings'], true)) {
+            try {
+                $action = formField('action');
+                $actor = (int) $user['id'];
+                $back = $_SERVER['REQUEST_URI'] ?? $app->url('admin') . '&section=' . $section;
+                if (in_array($section, ['queue', 'publications'], true)) {
+                    $contentId = Input::id(formField('content_id'), 'Pilih konten yang valid.');
+                    $publishing = new Publishing($app);
+                    $_SESSION['notice'] = match ($action) {
+                        'schedule_content' => (function () use ($publishing, $contentId, $actor): string {
+                            $publishing->schedule($contentId, formField('scheduled_at'), formField('account_id'), $actor);
+                            return 'Konten dijadwalkan. Postora belum memposting otomatis; posting sesuai jadwal lalu tandai terbit.';
+                        })(),
+                        'unschedule_content' => (function () use ($publishing, $contentId, $actor): string {
+                            $publishing->unschedule($contentId, $actor);
+                            return 'Jadwal dibatalkan. Konten kembali ke daftar siap dijadwalkan.';
+                        })(),
+                        'mark_published' => (function () use ($publishing, $contentId, $actor): string {
+                            $publishing->markPublished($contentId, formField('url'), formField('note'), $actor);
+                            return 'Konten ditandai terbit dan tercatat di riwayat publikasi.';
+                        })(),
+                        'mark_failed' => (function () use ($publishing, $contentId, $actor): string {
+                            $publishing->markFailed($contentId, formField('note'), $actor);
+                            return 'Konten ditandai gagal. Lihat menu Riwayat & kegagalan untuk menindaklanjuti.';
+                        })(),
+                        'retry_content' => (function () use ($publishing, $contentId, $actor): string {
+                            $publishing->retry($contentId, $actor);
+                            return 'Konten dikembalikan ke antrean dan siap dijadwalkan ulang.';
+                        })(),
+                        default => (function () use ($publishing, $contentId, $actor): string {
+                            $publishing->cancel($contentId, formField('note'), $actor);
+                            return 'Publikasi dibatalkan. Konten tetap tersimpan dengan status Dibatalkan.';
+                        })(),
+                    };
+                    redirectTo($back);
+                }
+                if ($section === 'accounts') {
+                    if ($action === 'delete_account') {
+                        $accountService->remove(Input::id(formField('account_ref'), 'Akun tidak valid.'), $actor);
+                        $_SESSION['notice'] = 'Akun kanal dihapus.';
+                    } else {
+                        $accountFormOpen = true;
+                        foreach (array_keys($accountForm) as $field) {
+                            $accountForm[$field] = formField($field);
+                        }
+                        $reference = formField('account_ref');
+                        $accountService->save($accountForm, $actor, $reference === '' ? null : Input::id($reference, 'Akun tidak valid.'));
+                        $_SESSION['notice'] = $reference === '' ? 'Akun kanal ditambahkan.' : 'Akun kanal diperbarui.';
+                    }
+                    redirectTo($app->url('admin') . '&' . http_build_query(['section' => 'accounts', 'company' => $selectedCompany['id'] ?? 'all']));
+                }
+                if ($section === 'companies') {
+                    if ($action === 'save_company') {
+                        $companyFormOpen = true;
+                        $companyForm = ['name' => formField('name'), 'timezone' => formField('timezone')];
+                        $reference = formField('company_ref');
+                        $companyService->save($companyForm['name'], $companyForm['timezone'], $actor, $reference === '' ? null : Input::id($reference, 'Perusahaan tidak valid.'));
+                        $_SESSION['notice'] = $reference === '' ? 'Perusahaan ditambahkan dan langsung aktif.' : 'Data perusahaan diperbarui.';
+                    } else {
+                        $active = $action === 'activate_company';
+                        $companyService->setStatus(Input::id(formField('company_ref'), 'Perusahaan tidak valid.'), $active ? 'active' : 'inactive', $actor);
+                        $_SESSION['notice'] = $active ? 'Perusahaan diaktifkan kembali.' : 'Perusahaan dinonaktifkan. Data tetap tersimpan, tetapi tidak dapat menerima konten baru.';
+                    }
+                    redirectTo($app->url('admin') . '&section=companies');
+                }
+                if ($section === 'brands') {
+                    if ($brandCompany === null || Input::id(formField('company_id'), 'Perusahaan tidak valid.') !== (int) $brandCompany['id']) {
+                        throw new InvalidArgumentException('Perusahaan pada form tidak sesuai dengan halaman.');
+                    }
+                    foreach (array_keys($brandForm) as $field) {
+                        $brandForm[$field] = formField($field);
+                    }
+                    $versionInput = formField('version');
+                    if (!preg_match('/\A[0-9]{1,9}\z/', $versionInput)) {
+                        throw new InvalidArgumentException('Versi profil tidak valid.');
+                    }
+                    (new BrandProfiles($app))->save((int) $brandCompany['id'], $brandForm, (int) $versionInput, $actor);
+                    $_SESSION['notice'] = 'Profil merek disimpan. Studio AI memakai audiens dan gaya bahasa ini sebagai isian awal.';
+                    redirectTo($app->url('admin') . '&section=brands&company=' . (int) $brandCompany['id']);
+                }
+                if ($section === 'users') {
+                    if ($action === 'create_user') {
+                        $userFormOpen = true;
+                        $userForm = ['name' => formField('name'), 'email' => formField('email')];
+                        $email = $userService->create($userForm['name'], $userForm['email'], $actor);
+                        $result = $auth->requestReset($email, $ip);
+                        $_SESSION['notice'] = $result === 'accepted'
+                            ? 'Admin ditambahkan. Tautan untuk membuat kata sandi dikirim ke ' . $email . '.'
+                            : 'Admin ditambahkan, tetapi email belum dapat dikirim. Atur kata sandi lewat console: php bin/console.php admin:password ' . $email;
+                        if ($auth->developmentResetUrl() !== null) {
+                            $_SESSION['user_reset_link'] = $auth->developmentResetUrl();
+                        }
+                    } else {
+                        $target = $userService->find(Input::id(formField('user_ref'), 'Pengguna tidak valid.'));
+                        if ($action === 'send_reset') {
+                            if (!(int) $target['is_active']) {
+                                throw new InvalidArgumentException('Aktifkan pengguna terlebih dahulu sebelum mengirim tautan.');
+                            }
+                            $result = $auth->requestReset($target['email'], $ip);
+                            if ($result !== 'accepted') {
+                                throw new InvalidArgumentException($result === 'rate_limited' ? 'Terlalu banyak permintaan. Coba lagi 15 menit lagi.' : 'Layanan email belum dikonfigurasi.');
+                            }
+                            $app->audit('user.reset_sent', $actor);
+                            $_SESSION['notice'] = 'Tautan atur ulang kata sandi dikirim ke ' . $target['email'] . '.';
+                            if ($auth->developmentResetUrl() !== null) {
+                                $_SESSION['user_reset_link'] = $auth->developmentResetUrl();
+                            }
+                        } elseif ($action === 'rename_user') {
+                            $userService->rename((int) $target['id'], formField('name'), $actor);
+                            $_SESSION['notice'] = 'Nama pengguna diperbarui.';
+                        } else {
+                            $active = $action === 'activate_user';
+                            $userService->setActive((int) $target['id'], $active, $actor);
+                            $_SESSION['notice'] = $active ? 'Pengguna diaktifkan kembali.' : 'Pengguna dinonaktifkan dan seluruh sesinya diakhiri.';
+                        }
+                    }
+                    redirectTo($app->url('admin') . '&section=users');
+                }
+                // settings: change own password
+                $newVersion = (new UserDirectory($app))->changePassword($actor, formField('current_password'), formField('new_password'), formField('confirm_password'));
+                session_regenerate_id(true);
+                $_SESSION['auth_version'] = $newVersion;
+                $_SESSION['notice'] = 'Kata sandi diganti. Sesi di perangkat lain otomatis diakhiri.';
+                redirectTo($app->url('admin') . '&section=settings');
+            } catch (InvalidArgumentException $validationError) {
+                http_response_code(422);
+                $error = $validationError->getMessage();
+                if (isset($queueData)) {
+                    $queueData = (new Publishing($app))->queue($companyScope);
+                }
             }
         } elseif ($page === 'admin' && $section === 'campaigns') {
             $action = formField('action');

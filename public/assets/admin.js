@@ -25,6 +25,23 @@ if (toggle && sidebar && shell) {
     });
 }
 
+// Header stays pinned while scrolling; add a shadow once content passes beneath it.
+const topbar = document.querySelector('.topbar');
+if (topbar) {
+    const onScroll = () => topbar.classList.toggle('is-stuck', window.scrollY > 4);
+    onScroll();
+    window.addEventListener('scroll', onScroll, { passive: true });
+}
+
+document.addEventListener('keydown', (event) => {
+    if (event.key !== 'Escape') return;
+    const open = document.querySelector('[data-calendar-popover][open]');
+    if (!open) return;
+    open.open = false;
+    const summary = open.querySelector('summary');
+    if (summary) summary.focus();
+});
+
 /* Page-specific behaviour. Runs on first load and again after every soft navigation. */
 function initPage(root) {
     root.querySelectorAll('form').forEach((form) => {
@@ -39,6 +56,120 @@ function initPage(root) {
             });
         }
     });
+
+    // Copy buttons: copy the referenced field's text and confirm briefly.
+    root.querySelectorAll('[data-copy]').forEach((button) => {
+        button.addEventListener('click', async () => {
+            const field = document.getElementById(button.dataset.copy);
+            if (!field) return;
+            const label = button.querySelector('span');
+            const original = label ? label.textContent : '';
+            try {
+                if (navigator.clipboard && window.isSecureContext) {
+                    await navigator.clipboard.writeText(field.value ?? field.textContent);
+                } else {
+                    field.select();
+                    document.execCommand('copy');
+                    field.setSelectionRange(0, 0);
+                }
+                button.classList.add('is-copied');
+                if (label) label.textContent = 'Tersalin';
+            } catch (error) {
+                if (label) label.textContent = 'Gagal menyalin';
+            }
+            setTimeout(() => {
+                button.classList.remove('is-copied');
+                if (label) label.textContent = original;
+            }, 1800);
+        });
+    });
+
+    // Studio AI: fill audience and tone from the selected company's brand profile, unless the user typed their own.
+    const aiCompany = root.querySelector('#ai-create #content-company');
+    if (aiCompany) {
+        const fields = { brandAudience: root.querySelector('#ai-audience'), brandTone: root.querySelector('#ai-tone') };
+        Object.values(fields).forEach((field) => field && field.addEventListener('input', () => { field.dataset.userEdited = '1'; }));
+        aiCompany.addEventListener('change', () => {
+            const option = aiCompany.selectedOptions[0];
+            if (!option) return;
+            Object.entries(fields).forEach(([key, field]) => {
+                if (field && field.dataset.userEdited !== '1' && option.dataset[key]) field.value = option.dataset[key];
+            });
+        });
+    }
+
+    // Brand colours: keep the colour picker and the hex text field in sync.
+    root.querySelectorAll('[data-color-for]').forEach((picker) => {
+        const text = document.getElementById(picker.dataset.colorFor);
+        if (!text) return;
+        picker.addEventListener('input', () => { text.value = picker.value; });
+        text.addEventListener('input', () => { if (/^#[0-9a-f]{6}$/i.test(text.value)) picker.value = text.value.toLowerCase(); });
+    });
+
+    // Pending AI work: re-check status automatically while the page stays open.
+    const autoRefresh = root.querySelector('[data-auto-refresh]');
+    if (autoRefresh) {
+        const seconds = Math.max(5, Number(autoRefresh.dataset.autoRefresh) || 8);
+        setTimeout(() => {
+            if (!autoRefresh.isConnected || document.hidden) return;
+            document.dispatchEvent(new CustomEvent('postora:refresh'));
+        }, seconds * 1000);
+    }
+
+    // Calendar: content/observance cards open as a modal; only one at a time.
+    root.querySelectorAll('[data-calendar-popover]').forEach((popover) => {
+        popover.addEventListener('toggle', () => {
+            if (!popover.open) return;
+            document.querySelectorAll('[data-calendar-popover][open]').forEach((other) => {
+                if (other !== popover) other.open = false;
+            });
+            document.body.classList.add('popover-open');
+        });
+        popover.addEventListener('toggle', () => {
+            if (!document.querySelector('[data-calendar-popover][open]')) document.body.classList.remove('popover-open');
+        });
+    });
+
+    // Calendar filter: only offer campaigns of the selected company, so the combination is always valid.
+    const filterForm = root.querySelector('[data-calendar-filters]');
+    if (filterForm) {
+        const company = filterForm.querySelector('select[name="company"]');
+        const campaign = filterForm.querySelector('select[name="campaign"]');
+        if (company && campaign) {
+            const sync = () => {
+                Array.from(campaign.options).forEach((option) => {
+                    if (!option.dataset.companyId) return;
+                    const hide = company.value !== 'all' && option.dataset.companyId !== company.value;
+                    option.hidden = hide;
+                    option.disabled = hide;
+                    if (hide && option.selected) campaign.value = 'all';
+                });
+            };
+            company.addEventListener('change', sync);
+            sync();
+        }
+    }
+
+    // Campaigns: "Kampanye baru" opens the inline form instead of reloading the page.
+    root.querySelectorAll('[data-open-details]').forEach((trigger) => {
+        trigger.addEventListener('click', (event) => {
+            const target = document.getElementById(trigger.dataset.openDetails);
+            if (!target) return;
+            event.preventDefault();
+            target.open = true;
+            target.scrollIntoView({ behavior: 'smooth', block: 'start' });
+            const field = target.querySelector('input:not([type="hidden"]), select, textarea');
+            if (field) field.focus({ preventScroll: true });
+        });
+    });
+    const campaignStart = root.querySelector('[data-campaign-start]');
+    const campaignEnd = root.querySelector('[data-campaign-end]');
+    if (campaignStart && campaignEnd) {
+        campaignStart.addEventListener('change', () => {
+            campaignEnd.min = campaignStart.value || '2000-01-01';
+            if (campaignEnd.value && campaignStart.value && campaignEnd.value < campaignStart.value) campaignEnd.value = campaignStart.value;
+        });
+    }
 
     const contentCreate = document.getElementById('content-create');
     const plannedAt = document.getElementById('content-planned-at');
@@ -76,7 +207,8 @@ function initPage(root) {
         });
         document.querySelectorAll('[data-calendar-date]').forEach((cell) => {
             cell.addEventListener('click', (event) => {
-                if (event.target !== cell) return;
+                // Any empty area of the day opens the form; links, cards and buttons keep their own behaviour.
+                if (event.target.closest('a, details, summary, button, form, input, label')) return;
                 openContentForm(cell.dataset.calendarDate);
             });
         });
@@ -149,7 +281,8 @@ initPage(document);
             if (push) history.pushState({ soft: true }, '', url.href);
             initPage(main);
             const target = url.hash && document.getElementById(decodeURIComponent(url.hash.slice(1)));
-            if (target) target.scrollIntoView({ block: 'start' });
+            if (scroll === 'keep') { /* background refresh: stay where the reader is */ }
+            else if (target) target.scrollIntoView({ block: 'start' });
             else if (scroll) window.scrollTo({ top: 0 });
             main.focus({ preventScroll: true });
             live.textContent = `Halaman ${doc.title} dimuat`;
@@ -276,6 +409,12 @@ initPage(document);
         } else {
             load(action, { method: 'POST', body: params.toString(), form });
         }
+    });
+
+    document.addEventListener('postora:refresh', () => {
+        const url = new URL(location.href);
+        cache.delete(url.href);
+        load(url, { push: false, scroll: 'keep' });
     });
 
     history.replaceState({ soft: true }, '', location.href);

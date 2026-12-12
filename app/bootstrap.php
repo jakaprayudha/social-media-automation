@@ -14,6 +14,8 @@ require_once __DIR__ . '/AiStudio.php';
 require_once __DIR__ . '/AiImages.php';
 require_once __DIR__ . '/ObservanceAutomation.php';
 require_once __DIR__ . '/Campaigns.php';
+require_once __DIR__ . '/Editorial.php';
+require_once __DIR__ . '/Operations.php';
 
 function bootstrap(): App
 {

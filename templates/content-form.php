@@ -8,6 +8,7 @@ $contentEdit = $contentEdit ?? false;
         <input type="hidden" name="csrf" value="<?= escape($csrf) ?>">
         <input type="hidden" name="action" value="<?= $contentEdit ? 'update_content' : 'create_content' ?>">
         <input type="hidden" name="creation_key" value="<?= escape($contentForm['creation_key']) ?>">
+        <input type="hidden" name="template_id" value="<?= escape($contentForm['template_id'] ?? '') ?>">
         <?php if ($contentEdit): ?>
             <input type="hidden" name="content_id" value="<?= (int) $contentData['detail']['id'] ?>">
             <input type="hidden" name="version" value="<?= escape((string) $contentVersion) ?>">
@@ -41,7 +42,9 @@ $contentEdit = $contentEdit ?? false;
             <div><label for="content-planned-at">Tanggal &amp; waktu rencana (opsional)</label><input id="content-planned-at" type="datetime-local" name="planned_at" min="2000-01-01T00:00" max="2099-12-31T23:59" value="<?= escape($contentForm['planned_at']) ?>"><small>Menggunakan zona waktu perusahaan, bukan zona browser.</small></div>
             <div class="campaign-wide"><label for="content-brief">Brief (opsional)</label><textarea id="content-brief" name="brief" rows="4" maxlength="5000"><?= escape($contentForm['brief']) ?></textarea></div>
         </div>
-        <button class="calendar-primary" type="submit">Simpan konten</button>
-        <?php if ($contentEdit): ?><a class="calendar-secondary" href="<?= escape($contentBase . '&id=' . (int) $contentData['detail']['id']) ?>">Batal edit</a><?php endif ?>
+        <div class="form-actions">
+            <button class="calendar-primary" type="submit">Simpan konten</button>
+            <?php if ($contentEdit): ?><a class="calendar-secondary" href="<?= escape($contentBase . '&id=' . (int) $contentData['detail']['id']) ?>">Batal edit</a><?php endif ?>
+        </div>
     </form>
 </details>
